@@ -1,0 +1,90 @@
+name: ATOM - Male presenter full-length integration test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/avatar-forgiveness-full.yml']
+permissions:
+  contents: read
+jobs:
+  avatar-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Narration and original music
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng libsndfile1 ffmpeg fonts-dejavu-core
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' numpy soundfile
+          mkdir -p output
+          cat > forgiveness.json <<'EOF'
+          [{"id":"reel-006","voice":"em_alex","speed":0.95,"phrases":["¿Cuánto tiempo más vas a cargar con lo que alguien te hizo?","Perdonar no significa que lo que te hicieron estuvo bien.","Significa que decides no permitir que aquella herida controle tu vida.","Puedes perdonar sin regresar a donde te lastimaron.","Puedes soltar el rencor sin renunciar a tus límites.","No necesitas esperar una disculpa para comenzar a sanar.","Entrégale a Dios aquello que tu corazón ya no necesita cargar.","Tu paz merece más espacio que tu dolor.","Porque perdonar no cambia tu pasado, pero puede transformar tu futuro."]}]
+          EOF
+          python batch_voice.py forgiveness.json
+          python - <<'PY'
+          from pathlib import Path
+          import numpy as np
+          import soundfile as sf
+          root=Path('output/batch/reel-006')
+          audio,sr=sf.read(root/'narracion.wav')
+          t=np.arange(len(audio))/sr
+          music=np.zeros(len(t))
+          chords=[(130.81,164.81,196),(110,130.81,164.81),(87.31,130.81,174.61),(98,146.83,196)]
+          for i,start in enumerate(np.arange(0,len(t)/sr,4)):
+              for k in range(8):
+                  q=t-(start+k*.5)
+                  m=(q>=0)&(q<2)
+                  z=q[m]
+                  f=chords[i%4][k%3]*2
+                  music[m]+=.09*(np.sin(2*np.pi*f*z)+.22*np.sin(4*np.pi*f*z))*np.minimum(1,z*60)*np.exp(-z*2.7)
+          music*=np.clip(np.minimum(t*2,(len(t)/sr-t)*2),0,1)
+          sf.write('output/music.wav',music,sr)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-reel-006-full-audio
+          path: |
+            output/batch/reel-006/narracion.wav
+            output/batch/reel-006/subtitulos.srt
+            output/music.wav
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install isolated open source avatar model
+        run: |
+          git clone --depth 1 https://github.com/OpenTalker/SadTalker.git "$RUNNER_TEMP/SadTalker"
+          git -C "$RUNNER_TEMP/SadTalker" rev-parse HEAD
+          python -m venv "$RUNNER_TEMP/avatar-env"
+          source "$RUNNER_TEMP/avatar-env/bin/activate"
+          pip install --upgrade 'pip<25' 'setuptools<70' wheel
+          pip install torch==2.1.2 torchvision==0.16.2 --index-url https://download.pytorch.org/whl/cpu
+          cd "$RUNNER_TEMP/SadTalker"
+          grep -v '^gradio' requirements.txt > "$RUNNER_TEMP/avatar-requirements.txt"
+          printf 'opencv-python==4.10.0.84\nnumba==0.60.0\n' > "$RUNNER_TEMP/avatar-constraints.txt"
+          pip install -r "$RUNNER_TEMP/avatar-requirements.txt" -c "$RUNNER_TEMP/avatar-constraints.txt"
+          bash scripts/download_models.sh
+          test -s checkpoints/SadTalker_V0.0.2_256.safetensors
+      - name: Render verified synthetic male presenter and full reflection
+        run: |
+          curl -fL --retry 2 --max-time 60 https://raw.githubusercontent.com/visualizevalue/headshots/main/full/02.png -o output/mentor.png
+          test "$(git hash-object output/mentor.png)" = "f64afbf86eebba250bc8d6c175a0eedee681e411"
+          # Synthetic professional headshot from CC0 collection, visually verified male.
+          python avatar_reel.py --sadtalker "$RUNNER_TEMP/SadTalker" --python "$RUNNER_TEMP/avatar-env/bin/python" --portrait output/mentor.png --voice output/batch/reel-006/narracion.wav --captions output/batch/reel-006/subtitulos.srt --music output/music.wav --output output/ATOM_Reel_006_Perdon_V2.mp4 --size 512 --cpu --min-seconds 28
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-reel-006-full
+          path: output/ATOM_Reel_006_Perdon_V2.mp4
+          retention-days: 1
+          if-no-files-found: error
