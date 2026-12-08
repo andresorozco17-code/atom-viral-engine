@@ -37,8 +37,8 @@ def render(args):
         if len(candidates)!=1:
             raise RuntimeError("SadTalker did not produce exactly one video")
         (temp/"captions.srt").write_bytes(captions.read_bytes())
-        style="FontName=DejaVu Sans,FontSize=13,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=1.4,Shadow=0.5,Alignment=2,MarginV=95,MarginL=25,MarginR=25"
-        vf="scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0x141210,setsar=1,fps=30"
+        style="FontName=DejaVu Sans,FontSize=11,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=1.4,Shadow=0.5,Alignment=2,MarginV=72,MarginL=25,MarginR=25"
+        vf="scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=white,setsar=1,fps=30"
         vf+=f",subtitles={temp}/captions.srt:force_style='{style}'"
         if args.test:
             vf+=",drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='PRUEBA TECNICA - AVATAR DE EJEMPLO':fontsize=21:fontcolor=white:box=1:boxcolor=black@0.6:x=(w-tw)/2:y=90"
@@ -52,7 +52,11 @@ def render(args):
     probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",output],text=True))
     assert any(s["codec_type"]=="video" for s in probe["streams"])
     assert any(s["codec_type"]=="audio" for s in probe["streams"])
-    print(json.dumps({"file":str(output),"seconds":probe["format"]["duration"]}))
+    seconds=float(probe["format"]["duration"])
+    expected=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",str(audio)],text=True))
+    if abs(seconds-expected)>0.5 or seconds<args.min_seconds:
+        raise RuntimeError(f"Output duration {seconds:.2f}s does not match narration {expected:.2f}s / minimum {args.min_seconds}s")
+    print(json.dumps({"file":str(output),"seconds":seconds}))
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
@@ -63,4 +67,5 @@ if __name__=="__main__":
     p.add_argument("--test",action="store_true",help="Mark output as internal technical fixture, not publication material")
     p.add_argument("--size",type=int,choices=[256,512],default=256)
     p.add_argument("--batch-size",type=int,default=1)
+    p.add_argument("--min-seconds",type=float,default=0)
     render(p.parse_args())
