@@ -28,10 +28,11 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install 'kokoro==0.9.4' numpy soundfile
       - name: Generate sample narration
-        run: python voice.py
+        run: |
+          python voice.py --voice em_alex --speed 1.08 --text "Volver a empezar no significa empezar desde cero. Hay cosas que perdiste, pero hay lecciones que nadie puede quitarte. No dejes que un fracaso decida tu futuro. Levántate. Recupera tu visión. Confía en Dios y vuelve a construir. Esta vez no comienzas con las manos vacías. Comienzas con experiencia."
       - uses: actions/upload-artifact@v4
         with:
-          name: atom-voice-sample
+          name: atom-reel-003-voice
           path: output/narracion.wav
           retention-days: 1
           if-no-files-found: error
