@@ -18,7 +18,11 @@ def render(args):
     captions=Path(args.captions).resolve(strict=True)
     music=Path(args.music).resolve(strict=True) if args.music else None
     model=Path(args.sadtalker).resolve(strict=True)
-    python=Path(args.python).resolve(strict=True)
+    python=Path(os.path.abspath(args.python))
+    if not python.is_file():
+        raise FileNotFoundError(python)
+    # Preserve the venv executable path: resolving symlinks bypasses its environment.
+    run([python, '-c', 'import torch; print(torch.__version__)'])
     output=Path(args.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="atom-avatar-") as tmp:
