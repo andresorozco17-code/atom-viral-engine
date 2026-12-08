@@ -1,0 +1,47 @@
+name: ATOM - Render integration test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/render-test.yml'
+      - 'render_reel.py'
+permissions:
+  contents: read
+jobs:
+  render-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install renderer
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Create test fixtures
+        run: |
+          mkdir -p fixtures output
+          ffmpeg -v error -f lavfi -i color=c=navy:s=720x1280 -frames:v 1 -threads 1 fixtures/image.png
+          ffmpeg -v error -f lavfi -i testsrc2=s=720x1280:r=30 -t 2 -c:v libx264 -threads 2 -pix_fmt yuv420p fixtures/clip.mp4
+          ffmpeg -v error -f lavfi -i sine=frequency=220:duration=4:sample_rate=24000 fixtures/voice.wav
+          ffmpeg -v error -f lavfi -i sine=frequency=440:duration=2:sample_rate=24000 fixtures/music.wav
+          printf '1\n00:00:00,000 --> 00:00:02,000\nPrueba de imagen\n\n2\n00:00:02,000 --> 00:00:04,000\nPrueba de video\n' > fixtures/captions.srt
+          printf '{"scenes":["fixtures/image.png","fixtures/clip.mp4"],"voice":"fixtures/voice.wav","music":"fixtures/music.wav","captions":"fixtures/captions.srt"}' > fixtures/manifest.json
+      - name: Render and validate output
+        run: |
+          python render_reel.py fixtures/manifest.json output/render-test.mp4
+          python - <<'PY'
+          import json, subprocess
+          d=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json','output/render-test.mp4']))
+          v=next(s for s in d['streams'] if s['codec_type']=='video')
+          a=next(s for s in d['streams'] if s['codec_type']=='audio')
+          assert (v['width'],v['height'],v['codec_name'])==(1080,1920,'h264')
+          assert a['codec_name']=='aac'
+          assert abs(float(d['format']['duration'])-4)<0.15
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-render-test
+          path: output/render-test.mp4
+          retention-days: 1
+          if-no-files-found: error
