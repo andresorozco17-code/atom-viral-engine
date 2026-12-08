@@ -1,0 +1,92 @@
+name: ATOM - Reel 005 real footage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/reel-005.yml']
+permissions:
+  contents: read
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: kokoro-094-linux-py311-v1
+      - name: Install engine
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng libsndfile1 ffmpeg fonts-dejavu-core
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' numpy soundfile
+      - name: Obtain licensed stock clips
+        run: |
+          mkdir -p clips output
+          python - <<'PY'
+          import subprocess
+          from pathlib import Path
+          # Pexels free video download links from the source pages.
+          ids=[6585108,8173363,6324893,7125846,8171391,10251030,9569683,5875578,8558503,8033493]
+          for i,id in enumerate(ids):
+              dest=Path(f'clips/{i:02}.mp4')
+              url=f'https://www.pexels.com/download/video/{id}/'
+              subprocess.run(['curl','-fL','--max-time','45','--retry','1','-A','Mozilla/5.0','-o',str(dest),url],check=False)
+              if not dest.exists() or subprocess.run(['ffprobe','-v','error',str(dest)],capture_output=True).returncode:
+                  dest.unlink(missing_ok=True)
+          if len(list(Path('clips').glob('*.mp4')))<6:
+              raise RuntimeError('Could not retrieve at least six valid licensed stock clips')
+          PY
+      - name: Generate narration and timed captions
+        run: |
+          cat > reel.json <<'EOF'
+          [{"id":"reel-005","voice":"em_alex","speed":1.00,"phrases":["Muchas personas quieren que su vida cambie,","pero siguen viviendo exactamente de la misma manera.","Quieren mejores ingresos,","pero no desarrollan mejores habilidades.","Quieren nuevas oportunidades,","pero conservan los mismos hábitos.","Entiende algo: tu futuro no cambia solamente porque lo deseas.","Cambia cuando empiezas a convertirte en la persona capaz de construirlo.","Invierte en tu mente,","fortalece tu espíritu y transforma tus decisiones.","Tu mayor proyecto de vida eres tú."]}]
+          EOF
+          python batch_voice.py reel.json
+      - name: Render
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+          import soundfile as sf
+          voice=Path('output/batch/reel-005/narracion.wav')
+          y,sr=sf.read(voice)
+          t=np.arange(len(y))/sr
+          music=np.zeros_like(t)
+          for f in (110,164.81,220,261.63,329.63):
+              music+=0.05*np.sin(2*np.pi*f*t)*(0.65+0.35*np.sin(2*np.pi*0.2*t))
+          for beat in np.arange(0,len(t)/sr,0.5):
+              u=t-beat
+              mask=(u>=0)&(u<0.4)
+              music[mask]+=0.22*np.sin(2*np.pi*(55*u[mask]+8*(1-np.exp(-u[mask]*20))))*np.exp(-u[mask]*13)
+          music*=np.minimum(1,np.minimum(t*3,(len(t)/sr-t)*2))
+          sf.write('output/music.wav',music,sr)
+          import re
+          srt=Path('output/batch/reel-005/subtitulos.srt')
+          content=srt.read_text()
+          keywords=r'(?i)\b(cambie|ingresos|habilidades|oportunidades|hábitos|futuro|mente|espíritu|decisiones|tú)\b'
+          srt.write_text(re.sub(keywords,lambda m:'<font color="#F4CB65">'+m.group()+'</font>',content))
+          clips=sorted(str(p) for p in Path('clips').glob('*.mp4'))
+          manifest={'scenes':clips,'voice':str(voice),'captions':'output/batch/reel-005/subtitulos.srt','music':'output/music.wav'}
+          Path('render.json').write_text(json.dumps(manifest))
+          PY
+          python render_reel.py render.json output/ATOM_Reel_005_El_precio_de_no_cambiar.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-reel-005
+          path: |
+            output/ATOM_Reel_005_El_precio_de_no_cambiar.mp4
+            output/batch/reel-005/narracion.wav
+            output/batch/reel-005/subtitulos.srt
+          retention-days: 1
+          if-no-files-found: error
