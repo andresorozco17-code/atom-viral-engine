@@ -1,0 +1,48 @@
+name: ATOM - Batch integration test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/batch-test.yml'
+      - 'batch_voice.py'
+      - 'examples/batch.json'
+permissions:
+  contents: read
+concurrency:
+  group: atom-batch-test
+  cancel-in-progress: true
+jobs:
+  integration-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: kokoro-094-linux-py311-v1
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng libsndfile1
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' numpy soundfile
+      - name: Test batch narration and SRT
+        run: |
+          python batch_voice.py examples/batch.json
+          test "$(find output/batch -name '*.wav' | wc -l)" -eq 3
+          test "$(find output/batch -name '*.srt' | wc -l)" -eq 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-batch-test
+          path: output/batch/
+          retention-days: 1
+          if-no-files-found: error
