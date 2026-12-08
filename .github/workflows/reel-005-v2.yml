@@ -89,20 +89,7 @@ jobs:
           manifest={'scenes':clips,'voice':str(voice),'captions':'output/batch/reel-005/subtitulos.srt','music':'output/music.wav'}
           Path('render.json').write_text(json.dumps(manifest))
           PY
-          python - <<'PY'
-          from pathlib import Path
-          p=Path('render_reel.py')
-          s=p.read_text()
-          s=s.replace('FontSize=17','FontSize=12').replace('MarginV=74','MarginV=54').replace('Outline=2,Shadow=1','Outline=1.4,Shadow=0.6').replace('MarginL=16,MarginR=16','MarginL=24,MarginR=24')
-          s=s.replace('volume=0.10[m]','volume=0.55[m]')
-          s=s.replace('            run(*inputs,"-an","-vf",vf,', '''            if i>0:
-                vf+=",fade=t=in:st=0:d=0.10:color=black"
-            if i<len(scenes)-1:
-                vf+=f",fade=t=out:st={max(0,count/FPS-0.10):.3f}:d=0.10:color=black"
-            vf+=",eq=contrast=1.04:saturation=0.92"
-            run(*inputs,"-an","-vf",vf,''')
-          Path('render_premium_test.py').write_text(s)
-          PY
+          python -m py_compile render_premium_test.py
           python render_premium_test.py render.json output/ATOM_Reel_005_V2.mp4
       - uses: actions/upload-artifact@v4
         with:
