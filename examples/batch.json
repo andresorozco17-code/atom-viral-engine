@@ -1,0 +1,26 @@
+[
+  {
+    "id": "sample-01",
+    "phrases": [
+      "No esperes a sentirte preparado.",
+      "La confianza también se construye actuando.",
+      "Da el primer paso hoy."
+    ]
+  },
+  {
+    "id": "sample-02",
+    "phrases": [
+      "Tu pasado puede enseñarte.",
+      "Pero no tiene que decidir tu futuro.",
+      "Aprende, levántate y sigue adelante."
+    ]
+  },
+  {
+    "id": "sample-03",
+    "phrases": [
+      "La fe no reemplaza el esfuerzo.",
+      "Te recuerda por qué vale la pena continuar.",
+      "Haz tu parte, incluso cuando nadie te vea."
+    ]
+  }
+]
