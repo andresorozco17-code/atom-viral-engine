@@ -1,0 +1,94 @@
+name: ATOM - Avatar CPU integration test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/avatar-test.yml']
+permissions:
+  contents: read
+jobs:
+  avatar-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Narration and original music
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng libsndfile1 ffmpeg fonts-dejavu-core
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' numpy soundfile
+          mkdir -p output
+          cat > forgiveness.json <<'EOF'
+          [{"id":"reel-006","voice":"em_alex","speed":0.98,"phrases":["Perdonar no significa que lo que te hicieron estuvo bien.","Significa que has decidido dejar de sufrir por algo que ya pasó.","Puedes perdonar sin regresar a donde te lastimaron.","Entrégale a Dios aquello que tu corazón ya no necesita cargar.","Porque perdonar no cambia tu pasado, pero puede transformar tu futuro."]}]
+          EOF
+          python batch_voice.py forgiveness.json
+          python - <<'PY'
+          from pathlib import Path
+          import numpy as np
+          import soundfile as sf
+          root=Path('output/batch/reel-006')
+          audio,sr=sf.read(root/'narracion.wav')
+          t=np.arange(len(audio))/sr
+          music=np.zeros(len(t))
+          chords=[(130.81,164.81,196),(110,130.81,164.81),(87.31,130.81,174.61),(98,146.83,196)]
+          for i,start in enumerate(np.arange(0,len(t)/sr,4)):
+              for k in range(8):
+                  q=t-(start+k*.5)
+                  m=(q>=0)&(q<2)
+                  z=q[m]
+                  f=chords[i%4][k%3]*2
+                  music[m]+=.09*(np.sin(2*np.pi*f*z)+.22*np.sin(4*np.pi*f*z))*np.minimum(1,z*60)*np.exp(-z*2.7)
+          music*=np.clip(np.minimum(t*2,(len(t)/sr-t)*2),0,1)
+          sf.write('output/music.wav',music,sr)
+          # Test only the first complete phrase, not a long commercial render.
+          cue=(root/'subtitulos.srt').read_text().split('\n\n')[0]
+          end=cue.splitlines()[1].split(' --> ')[1]
+          hh,mm,ss=end.replace(',','.').split(':')
+          duration=float(hh)*3600+float(mm)*60+float(ss)
+          sf.write('output/test.wav',audio[:int((duration+.1)*sr)],sr)
+          Path('output/test.srt').write_text(cue+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-reel-006-audio
+          path: |
+            output/batch/reel-006/narracion.wav
+            output/batch/reel-006/subtitulos.srt
+            output/music.wav
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install isolated open source avatar model
+        run: |
+          git clone --depth 1 https://github.com/OpenTalker/SadTalker.git "$RUNNER_TEMP/SadTalker"
+          git -C "$RUNNER_TEMP/SadTalker" rev-parse HEAD
+          python -m venv "$RUNNER_TEMP/avatar-env"
+          source "$RUNNER_TEMP/avatar-env/bin/activate"
+          pip install --upgrade 'pip<25' 'setuptools<70' wheel
+          pip install torch==2.1.2 torchvision==0.16.2 --index-url https://download.pytorch.org/whl/cpu
+          cd "$RUNNER_TEMP/SadTalker"
+          grep -v '^gradio' requirements.txt > "$RUNNER_TEMP/avatar-requirements.txt"
+          printf 'opencv-python==4.10.0.84\nnumba==0.60.0\n' > "$RUNNER_TEMP/avatar-constraints.txt"
+          pip install -r "$RUNNER_TEMP/avatar-requirements.txt" -c "$RUNNER_TEMP/avatar-constraints.txt"
+          bash scripts/download_models.sh
+          test -s checkpoints/SadTalker_V0.0.2_256.safetensors
+      - name: Validate local lip sync and music mix
+        run: |
+          python avatar_reel.py --sadtalker "$RUNNER_TEMP/SadTalker" --python "$RUNNER_TEMP/avatar-env/bin/python" --portrait "$RUNNER_TEMP/SadTalker/examples/source_image/full_body_1.png" --voice output/test.wav --captions output/test.srt --music output/music.wav --output output/ATOM_Avatar_CPU_Test.mp4 --cpu --test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-avatar-technical-test
+          path: output/ATOM_Avatar_CPU_Test.mp4
+          retention-days: 1
+          if-no-files-found: error
