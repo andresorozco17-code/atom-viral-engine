@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/avatar-test.yml']
+    paths: ['.github/workflows/avatar-test.yml', 'avatar_reel.py']
 permissions:
   contents: read
 jobs:
