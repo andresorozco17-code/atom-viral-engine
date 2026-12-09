@@ -1,0 +1,129 @@
+name: ATOM - Reel 007 resilience edit integration test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/reel-007.yml']
+permissions:
+  contents: read
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: kokoro-094-linux-py311-v1
+      - name: Install engine
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng libsndfile1 ffmpeg fonts-dejavu-core
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' numpy soundfile
+      - name: Obtain licensed stock clips
+        run: |
+          mkdir -p clips output
+          python - <<'PY'
+          import subprocess
+          from pathlib import Path
+          # Pexels free video download links from the source pages.
+          ids=[4570394,1093651,27552290,7815812,7815813,4446471,29241638,8775682,7815661,35686462,27634441,18365266,32200825]
+          for i,id in enumerate(ids):
+              dest=Path(f'clips/{i:02}.mp4')
+              url=f'https://www.pexels.com/download/video/{id}/'
+              subprocess.run(['curl','-fL','--max-time','45','--retry','1','-A','Mozilla/5.0','-o',str(dest),url],check=False)
+              if not dest.exists() or subprocess.run(['ffprobe','-v','error',str(dest)],capture_output=True).returncode:
+                  dest.unlink(missing_ok=True)
+          if len(list(Path('clips').glob('*.mp4')))<8:
+              raise RuntimeError('Could not retrieve at least eight valid licensed stock clips')
+          PY
+      - name: Generate narration and timed captions
+        run: |
+          cat > reel.json <<'EOF'
+          [{"id":"reel-007","voice":"em_alex","speed":1,"phrases":["¿Y si lo que hoy te está rompiendo","también te está enseñando a reconstruirte?","La resiliencia no significa que nunca sientas dolor.","Significa aprender a levantarte, incluso cuando tienes miedo.","Hay días en los que avanzar","es simplemente no rendirte.","No te avergüences de tus cicatrices.","Son parte de una historia que todavía estás escribiendo.","Date tiempo para sanar,","acepta la ayuda de quienes te aman.","Confía en Dios y vuelve a caminar.","No puedes cambiar todo lo que te sucedió,","pero puedes decidir qué haces con lo aprendido.","Tu caída no es tu destino.","Todavía tienes mucho por construir."]}]
+          EOF
+          python batch_voice.py reel.json
+      - name: Render
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+          import soundfile as sf
+          voice=Path('output/batch/reel-007/narracion.wav')
+          y,sr=sf.read(voice)
+          import subprocess, re
+          original=len(y)/sr
+          target=39.4
+          tempo=original/target
+          if not .75<=tempo<=1.30:
+              raise ValueError(f"Narration timing requires excessive speed change: {tempo:.3f}")
+          timed=voice.with_name('narracion_40s.wav')
+          subprocess.run(['ffmpeg','-v','error','-y','-i',str(voice),'-af',f'atempo={tempo:.8f},apad','-t','40',str(timed)],check=True)
+          srt=voice.with_name('subtitulos.srt')
+          def adjust(m):
+              h,mi,sec,ms=map(int,m.groups())
+              n=round((h*3600000+mi*60000+sec*1000+ms)/tempo)
+              hh,n=divmod(n,3600000); mm,n=divmod(n,60000); ss,n=divmod(n,1000)
+              return f'{hh:02}:{mm:02}:{ss:02},{n:03}'
+          srt.write_text(re.sub(r'(\d\d):(\d\d):(\d\d),(\d\d\d)',adjust,srt.read_text()))
+          voice=timed
+          y,sr=sf.read(voice)
+          t=np.arange(len(y))/sr
+          music=np.zeros_like(t)
+          chords=[(130.81,155.56,196.00),(103.83,130.81,155.56),(116.54,146.83,174.61),(98,123.47,146.83)]
+          for i, start in enumerate(np.arange(0,len(t)/sr,4)):
+              u=t-start
+              mask=(u>=0)&(u<4.5)
+              v=u[mask]
+              env=np.minimum(1,v*2)*np.clip((4.5-v)*2,0,1)
+              chord=chords[i%4]
+              for f in chord:
+                  music[mask]+=0.035*env*(np.sin(2*np.pi*f*v)+0.20*np.sin(4*np.pi*f*v))
+              for k in range(8):
+                  q=t-(start+k*0.5)
+                  m=(q>=0)&(q<1.6)
+                  z=q[m]
+                  f=chord[k%3]*2
+                  music[m]+=0.07*(np.sin(2*np.pi*f*z)+0.22*np.sin(4*np.pi*f*z))*np.minimum(1,z*100)*np.exp(-z*3.5)
+          music*=np.minimum(1,np.minimum(t*3,(len(t)/sr-t)*2))
+          sf.write('output/music.wav',music,sr)
+          import re
+          srt=Path('output/batch/reel-007/subtitulos.srt')
+          content=srt.read_text()
+          keywords=r'(?i)\b(resiliencia|levantarte|cicatrices|sanar|Dios|destino|construir)\b'
+          srt.write_text(re.sub(keywords,lambda m:'<font color="#F4CB65">'+m.group()+'</font>',content))
+          clips=sorted(str(p) for p in Path('clips').glob('*.mp4'))
+          manifest={'scenes':clips,'voice':str(voice),'captions':'output/batch/reel-007/subtitulos.srt','music':'output/music.wav'}
+          Path('render.json').write_text(json.dumps(manifest))
+          PY
+          python -m py_compile render_premium_test.py
+          python render_premium_test.py render.json output/ATOM_Reel_007_Resiliencia.mp4
+      - name: Verify exact duration and stream format
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          p='output/ATOM_Reel_007_Resiliencia.mp4'
+          d=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json',p]))
+          assert abs(float(d['format']['duration'])-40)<.15
+          assert any(s['codec_type']=='video' and s['width']==1080 and s['height']==1920 for s in d['streams'])
+          assert any(s['codec_type']=='audio' for s in d['streams'])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-reel-007
+          path: |
+            output/ATOM_Reel_007_Resiliencia.mp4
+            output/batch/reel-007/narracion_40s.wav
+            output/batch/reel-007/subtitulos.srt
+          retention-days: 1
+          if-no-files-found: error
