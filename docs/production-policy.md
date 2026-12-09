@@ -16,3 +16,6 @@ Producir un fragmento de 5 segundos con audio español y comprobar sincronizaci�
 
 ## Estado
 Narración por lotes y render mixto validados en pruebas anteriores. Sincronización facial propia pendiente. HeyGen es únicamente referencia de calidad y queda fuera del flujo productivo. La energía, almacenamiento y capacidad de hardware existentes siguen siendo recursos reales; 0 MXN en nuevas suscripciones no implica consumo de recursos nulo.
+
+## Exportación ligera para redes sociales
+Objetivos de tamaño: 15 s: 2–4 MB; 30 s: 4–7 MB; 40 s: 5–9 MB; 60 s: 8–12 MB. MP4 H.264, yuv420p, AAC, 30 fps, vertical 9:16, faststart. Preferir 1080p cuando el presupuesto de bitrate preserve calidad; usar 720p cuando sea necesario. Calcular bitrate según duración y tamaño objetivo, incluyendo audio y overhead. Verificar duración, dimensiones, tamaño y legibilidad de marca/subtítulos antes de entregar. No entregar archivos excesivamente pesados; priorizar reproducción móvil. Estos son objetivos editoriales, no límites oficiales de las plataformas.
