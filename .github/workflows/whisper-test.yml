@@ -1,0 +1,45 @@
+name: ATOM - Whisper offline integration test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/whisper-test.yml','subtitle_video.py']
+permissions:
+  contents: read
+jobs:
+  whisper-test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core cmake
+      - name: Build portable open-source recognizer
+        run: |
+          git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp.git "$RUNNER_TEMP/whisper"
+          cmake -S "$RUNNER_TEMP/whisper" -B "$RUNNER_TEMP/whisper/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON
+          cmake --build "$RUNNER_TEMP/whisper/build" --target whisper-cli -j 4
+          mkdir -p bundle
+          cp "$RUNNER_TEMP/whisper/build/bin/whisper-cli" bundle/
+          cp "$RUNNER_TEMP/whisper/LICENSE" bundle/LICENSE-whisper.txt
+          cd "$RUNNER_TEMP/whisper"
+          bash models/download-ggml-model.sh base-q5_1
+          cp models/ggml-base-q5_1.bin "$GITHUB_WORKSPACE/bundle/"
+      - name: Validate Spanish captions with synthetic test speech
+        run: |
+          mkdir -p test-output
+          espeak-ng -v es -s 135 -w test-output/speech.wav 'La resiliencia es la capacidad de seguir adelante. Cada día es una oportunidad para aprender.'
+          ffmpeg -v error -f lavfi -i color=c=black:s=640x360:r=25 -i test-output/speech.wav -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac test-output/input.mp4
+          python3 subtitle_video.py test-output/input.mp4 test-output/test.mp4 --whisper "$PWD/bundle/whisper-cli" --model bundle/ggml-base-q5_1.bin --cpu
+          cat test-output/test.srt
+          test -s test-output/test.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atom-whisper-offline-linux
+          path: |
+            bundle/
+            test-output/test.srt
+          retention-days: 1
+          if-no-files-found: error
